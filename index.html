@@ -999,13 +999,13 @@ function renderTbl(rows) {
   const tbody = document.getElementById('rbody');
   document.getElementById('rcnt').textContent = rows.length+' నమోదులు';
   if (!rows.length) { tbody.innerHTML='<tr><td colspan="17"><div class="emp"><div class="ico">📝</div><div>నమోదులు లేవు.</div></div></td></tr>'; return; }
-  tbody.innerHTML = rows.map(r=>{
+  tbody.innerHTML = [...rows].sort((a,b)=>Number(b.serial)-Number(a.serial)).map(r=>{
     const st    = String(r.status||'');
     const badge = st.includes('పూర్తయింది')?'<span class="bpaid">✅ పూర్తి</span>':st.includes('పాక్షిక')?'<span class="bpart">⚡ పాక్షిక</span>':'<span class="bunpaid">⏳ పెండింగ్</span>';
     return `<tr class="${selRows.has(Number(r.serial))?'selected-row':''}">
       <td style="text-align:center"><input type="checkbox" class="row-chk" data-serial="${r.serial}" ${selRows.has(Number(r.serial))?'checked':''} onchange="toggleChk(${r.serial},this.checked)"></td>
       <td style="color:#999;font-size:11px">${r.serial}</td>
-      <td><strong>${r.farmerName}</strong></td>
+      <td><strong>${r.farmerName}</strong><button class="editCrop" onclick="openCropEdit(${Number(r.serial)})">✎ సవరించు</button></td>
       <td>${r.crop}</td><td>${r.date}</td><td>${r.village}</td>
       <td>${r.bags||0}</td>
       <td>${Number(r.weight||0).toLocaleString('te-IN')} కి</td>
@@ -1325,5 +1325,79 @@ function toast(ico,msg,t) {
 }
 </script>
 <script src="assistant.js?v=mic4"></script>
+<style>
+.editCrop{display:block;background:#e1f2e7;color:#155c38;border:1px solid #a9d3b9;border-radius:7px;cursor:pointer;padding:4px 9px;font:inherit;white-space:nowrap}
+#editCropDialog{margin:auto;border:none;border-radius:16px;width:min(520px,95vw);padding:20px;max-height:90dvh;color:#18432d}
+#editCropDialog::backdrop{background:#10291eb3}
+#cropFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+#cropFields label{font-size:13px}
+#cropFields input{font-size:16px;padding:8px}
+#editCalc{background:#e8f5ee;padding:12px;border-radius:10px}
+#editError{color:#a12717;padding:6px}
+#cropEditForm footer{display:flex;gap:12px;justify-content:flex-end}
+#cropEditForm button{padding:10px 16px}
+#cropEditForm button[type=submit]{background:#165c39;color:white}
+</style>
+<dialog id="editCropDialog" aria-labelledby="editTitle">
+<form id="cropEditForm">
+<h3 id="editTitle"></h3>
+<div id="cropFields"></div>
+<div id="editCalc" aria-live="polite"></div>
+<p id="editError" role="alert"></p>
+<footer><button class="editCrop" type="button" id="cancelEdit">రద్దు</button><button class="editCrop" type="submit" id="saveEdit">మార్పులు సేవ్ చేయండి</button></footer>
+</form></dialog>
+<script>
+const editEl=id=>document.getElementById(id),editBox=editEl('editCropDialog'),editForm=editEl('cropEditForm');
+let editing=null,editingBusy=false;
+const editFields=[
+ ['farmerName','రైతు పేరు'],['village','గ్రామం'],['crop','పంట'],['variety','రకం'],['date','తేదీ','date'],['mobile','మొబైల్','tel'],
+ ['bags','బస్తాలు','number'],['kilos','అదనపు కిలోలు','number'],['rate','కిలో ధర ₹','number'],['vadakam','వాడకం ₹','number'],['notes','గమనికలు']
+];
+function openCropEdit(serial){
+ const row=records.find(r=>Number(r.serial)===serial);
+ if(!row||editingBusy)return;
+ editing=row;
+ editEl('editTitle').textContent='నమోదు సవరించండి · #'+serial;
+ editEl('cropFields').replaceChildren();
+ editEl('editError').textContent='';
+ for(const [key,label,type] of editFields){
+  const l=document.createElement('label'),e=document.createElement('input');
+  l.textContent=label;e.name=key;e.type=type||'text';e.required=!['mobile','notes','variety'].includes(key);
+  let value=row[key]??'';
+  if(type==='date')value=String(value).includes('/')?String(value).split('/').reverse().join('-'):String(value).slice(0,10);
+  if(type==='number'){e.min=key==='rate'?'0.01':'0';e.step=key==='bags'?'1':key==='kilos'?'0.001':'0.01';if(value==='')value=0}
+  e.value=value;l.append(e);editEl('cropFields').append(l);
+ }
+ calcEdit();editBox.showModal();editBox.scrollTop=0;
+}
+function calcEdit(){
+ const v=Object.fromEntries(new FormData(editForm)),r=editing;
+ const kg=v.crop.trim()===r.crop&&+r.kgPerBag>0?+r.kgPerBag:v.crop.trim()==='వరి'?84:100;
+ const wt=+(v.bags*kg+Number(v.kilos)).toFixed(3),paid=Number(r.paidAmt||0),net=+(Number((wt*v.rate).toFixed(2))-v.vadakam).toFixed(2);
+ editEl('editCalc').textContent=wt+' కిలోలు · నికర ₹'+net.toFixed(2)+' · చెల్లించినది ₹'+paid.toFixed(2)+' · మిగిలినది ₹'+(net-paid).toFixed(2);
+ editEl('editError').textContent=wt<=0?'బరువు నమోదు చేయండి':net<paid?'నికర మొత్తం చెల్లించిన దానికంటే తక్కువగా ఉంది.':'';
+ editEl('saveEdit').disabled=editingBusy||wt<=0||net<paid;
+ return v;
+}
+editForm.oninput=calcEdit;
+editEl('cancelEdit').onclick=()=>editBox.close();
+editBox.oncancel=e=>{if(editingBusy)e.preventDefault()};
+editForm.onsubmit=async e=>{
+ e.preventDefault();
+ if(editingBusy)return;
+ const changes=calcEdit();
+ if(editEl('saveEdit').disabled)return;
+ changes.date=fmtDate(changes.date);
+ editingBusy=true;editForm.inert=true;editEl('saveEdit').textContent='సేవ్ అవుతోంది…';
+ try{
+  const response=await fetch(SCRIPT_URL,{method:'POST',body:new URLSearchParams({action:'editCrop',before:JSON.stringify(editing),changes:JSON.stringify(changes)}),signal:AbortSignal.timeout(30000)});
+  const result=await response.json();
+  if(!result.success){editEl('editError').textContent=result.error||'సేవ్ కాలేదు';return}
+  editBox.close();toast('✅','మార్పులు సేవ్ అయ్యాయి',true);
+  await loadRecs();doFilter();if(editEl('sn').value)searchF();
+ }catch{editEl('editError').textContent='సేవ్ నిర్ధారణ రాలేదు. రిఫ్రెష్ చేసి చూడండి.'}
+ finally{editingBusy=false;editForm.inert=false;editEl('saveEdit').textContent='మార్పులు సేవ్ చేయండి'}
+};
+</script>
 </body>
 </html>
