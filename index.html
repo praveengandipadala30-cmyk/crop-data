@@ -657,6 +657,23 @@ let selRows   = new Set();
 let broker    = JSON.parse(localStorage.getItem('broker') || '{"name":"బ్రోకర్","phone":"","place":""}');
 let offlineQ  = JSON.parse(localStorage.getItem('offlineQ') || '[]');
 let recReceipt = null;
+const originalCropRows = new WeakMap();
+const cropCalendar = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric'});
+function cropDateOnly(value) {
+  const s=String(value??'').trim();
+  const local=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s.*)?$/);
+  if(local)return local[1].padStart(2,'0')+'/'+local[2].padStart(2,'0')+'/'+local[3];
+  if(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)&&Number.isFinite(Date.parse(s)))return cropCalendar.format(new Date(s));
+  const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
+  return iso?iso[3]+'/'+iso[2]+'/'+iso[1]:s;
+}
+function displayCropRow(raw) {
+  const row={...raw,date:cropDateOnly(raw.date)};
+  // The server compares the original unformatted row before saving an edit.
+  originalCropRows.set(row,raw);
+  return row;
+}
+
 
 // ── INIT ──────────────────────────────────────────
 document.getElementById('fdt').value = toISO();
@@ -777,7 +794,7 @@ async function loadRecs() {
     const r = await fetch(SCRIPT_URL + '?action=get');
     const d = await r.json();
     if (!d.success) throw new Error(d.error);
-    records = d.records || [];
+    records = (d.records || []).map(displayCropRow);
     renderTbl(records);
     renderPaid();
     setStatus('ok','అనుసంధానించబడింది · '+records.length+' నమోదులు');
@@ -1313,7 +1330,7 @@ function clrForm() {
 }
 
 // ── HELPERS ───────────────────────────────────────
-function toISO()    { return new Date().toISOString().split('T')[0]; }
+function toISO()    { return cropCalendar.format(new Date()).split('/').reverse().join('-'); }
 function fmtDate(v) { if(!v)return''; const[y,m,d]=v.split('-'); return d+'/'+m+'/'+y; }
 function setStatus(t,x) { document.getElementById('sdot').className='sdot '+t; document.getElementById('stxt').textContent=x; }
 function toast(ico,msg,t) {
@@ -1390,7 +1407,7 @@ editForm.onsubmit=async e=>{
  changes.date=fmtDate(changes.date);
  editingBusy=true;editForm.inert=true;editEl('saveEdit').textContent='సేవ్ అవుతోంది…';
  try{
-  const response=await fetch(SCRIPT_URL,{method:'POST',body:new URLSearchParams({action:'editCrop',before:JSON.stringify(editing),changes:JSON.stringify(changes)}),signal:AbortSignal.timeout(30000)});
+  const response=await fetch(SCRIPT_URL,{method:'POST',body:new URLSearchParams({action:'editCrop',before:JSON.stringify(originalCropRows.get(editing) || editing),changes:JSON.stringify(changes)}),signal:AbortSignal.timeout(30000)});
   const result=await response.json();
   if(!result.success){editEl('editError').textContent=result.error||'సేవ్ కాలేదు';return}
   editBox.close();toast('✅','మార్పులు సేవ్ అయ్యాయి',true);
