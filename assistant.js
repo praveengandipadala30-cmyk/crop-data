@@ -27,6 +27,9 @@ panel.innerHTML=`
 <p id="hintSa"></p>
 <small>మీ మాటలను టెక్స్ట్‌గా మార్చడానికి బ్రౌజర్ ఆడియోను ఆన్‌లైన్ సేవకు పంపవచ్చు.</small>
 <button id="mic" class="go">🎙 మాట్లాడండి</button>
+<button type="button" id="testMic">మైక్ పరీక్ష</button>
+<small>అనుమతి మాత్రమే పరీక్షిస్తాం. ఆడియో సేవ్ చేయము.</small>
+<div role="status" id="testInfo"></div>
 <div role="status" id="liveSa"></div>
 <section id="findSa">
 <label>రైతు పేరు<input id="who" placeholder="ఉదా. రామారావు" list="peopleSa"></label>
@@ -241,6 +244,34 @@ $('batchSa').onsubmit=async e=>{
  calculate()
  }
 }
+const micHelp='మైక్ అనుమతి లేదు. Android: Settings → Apps → Chrome → Permissions → Microphone. Chrome → Settings → Site settings → Microphone. iPhone: Safari → Page Menu → Website Settings → Microphone → Ask. తర్వాత మళ్లీ ప్రయత్నించండి.'
+let testing=false
+$('testMic').onclick=async()=>{
+ if(testing||session||busy)return
+ const media=window.navigator?.mediaDevices
+ if(!media?.getUserMedia)return show('testInfo','లింక్‌ను నేరుగా Chrome లేదా Safari లో తెరవండి.')
+ testing=true
+ $('testMic').disabled=true
+ show('testInfo','మైక్ అనుమతి అడుగుతున్నాం. Allow నొక్కండి.')
+ let timer
+ try{
+ const request=media.getUserMedia({audio:true}).then(stream=>{
+ for(const track of stream.getTracks())track.stop()
+ })
+ await Promise.race([request,new Promise((_,reject)=>{
+ timer=setTimeout(()=>reject({name:'TimeoutError'}),15000)
+ })])
+ show('testInfo',Speech?'మైక్ అనుమతి ఉంది. ఇప్పుడు మాట్లాడండి బటన్ నొక్కండి.':'మైక్ పనిచేస్తోంది. ఈ బ్రౌజర్‌లో మాటలను టెక్స్ట్‌గా మార్చలేము. కీబోర్డ్ మైక్ వాడండి.')
+ }catch(e){
+ show('testInfo',e.name==='NotAllowedError'||e.name==='SecurityError'?micHelp:
+ e.name==='TimeoutError'?'అనుమతి రాలేదు. నేరుగా Chrome లేదా Safari లో తెరిచి సైట్ అనుమతులు చూడండి.':
+ 'మైక్ అందుబాటులో లేదు. ఇతర కాల్స్, రికార్డింగ్ ఆపి మళ్లీ ప్రయత్నించండి.')
+ }finally{
+ clearTimeout(timer)
+ testing=false
+ $('testMic').disabled=false
+ }
+}
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
 let previous='',current='',started=0,deadline,idle,warning
 const heard=()=>[previous,current].filter(Boolean).join(' ').trim()
@@ -292,7 +323,7 @@ function listen(){
  rec.onerror=e=>{
  if(rec!==session)return
  if(!listening)return finish()
- const errors={'not-allowed':'మైక్ అనుమతి ఇవ్వండి.','network':'ఇంటర్నెట్ లేదా వాయిస్ సేవ అందుబాటులో లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు.','no-speech':'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.'}
+ const errors={'not-allowed':micHelp,'network':'ఇంటర్నెట్ లేదా వాయిస్ సేవ అందుబాటులో లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు.','no-speech':'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.'}
  finish(errors[e.error]||'వాయిస్ సేవ ఆగింది. '+e.error,true)
  }
  rec.onend=()=>{
@@ -317,6 +348,8 @@ function stop(){
 }
 $('mic').onclick=()=>{
  if(session)return stop()
+ if(testing)return show('liveSa','మైక్ పరీక్ష పూర్తయ్యే వరకు వేచి ఉండండి.')
+ show('testInfo','')
  if(!Speech)return show('liveSa','ఈ బ్రౌజర్‌లో వాయిస్ అందుబాటులో లేదు. కీబోర్డ్ మైక్ వాడండి.')
  if(daily&&(val('said')||$('rowsSa').childElementCount))return show('liveSa','ముందు ప్రస్తుత జాబితాను సేవ్ చేయండి లేదా కొత్త జాబితా ఎంచుకోండి.')
  previous=current=''
