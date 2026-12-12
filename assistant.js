@@ -27,8 +27,6 @@ panel.innerHTML=`
 <p id="hintSa"></p>
 <small>మీ మాటలను టెక్స్ట్‌గా మార్చడానికి బ్రౌజర్ ఆడియోను ఆన్‌లైన్ సేవకు పంపవచ్చు.</small>
 <button id="mic" class="go">🎙 మాట్లాడండి</button>
-<button type="button" id="localMic" style="width:100%;margin-bottom:6px;background:#244e65;color:white">ఫోన్‌లో తెలుగు • సెటప్</button>
-<small>ప్రయోగాత్మకం · మొదట Wi-Fi తో మోడల్ డౌన్‌లోడ్ చేయండి. ఆడియో ఫోన్‌లోనే ఉంటుంది. 3 నిమిషాల వరకు మాట్లాడండి. ఆపాకే మాటలు కనిపిస్తాయి. పేర్లు, లెక్కలు తప్పక చూడండి.</small>
 <button type="button" id="testMic">మైక్ పరీక్ష</button>
 <small>అనుమతి మాత్రమే పరీక్షిస్తాం. ఆడియో సేవ్ చేయము.</small>
 <div role="status" id="testInfo"></div>
@@ -325,7 +323,7 @@ function listen(){
  rec.onerror=e=>{
  if(rec!==session)return
  if(!listening)return finish()
- const errors={'service-not-allowed':'వాయిస్ సేవ అందుబాటులో లేదు. నీలం రంగు ఫోన్‌లో తెలుగు బటన్ వాడండి.','not-allowed':micHelp,'network':'ఇంటర్నెట్ లేదా వాయిస్ సేవ అందుబాటులో లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు.','no-speech':'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.'}
+ const errors={'service-not-allowed':'వాయిస్ సేవ అందుబాటులో లేదు. కీబోర్డ్‌తో వివరాలు నమోదు చేయండి.','not-allowed':micHelp,'network':'ఇంటర్నెట్ లేదా వాయిస్ సేవ అందుబాటులో లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు.','no-speech':'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.'}
  finish(errors[e.error]||'వాయిస్ సేవ ఆగింది. '+e.error,true)
  }
  rec.onend=()=>{
@@ -365,125 +363,6 @@ $('mic').onclick=()=>{
  listen()
 }
 panel.oncancel=e=>{if(busy)e.preventDefault()}
-// Keep inference off the UI thread. Send only mono samples, never sheet data.
-async function localWorker(){
- try{
- const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js')
- env.allowLocalModels=false
- env.backends.onnx.wasm.numThreads=1
- const asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-tiny',{
- device:'wasm',dtype:'q8',progress_callback:p=>{
- if(p.status==='progress'&&p.total)postMessage({mb:Math.floor(p.loaded/1048576)})
- }})
- self.onmessage=async e=>{
- try{
- const result=await asr(e.data,{language:'telugu',task:'transcribe',chunk_length_s:28,stride_length_s:4})
- postMessage({text:result.text.trim()})
- }catch{postMessage({error:true})}
- }
- postMessage({ready:true})
- }catch{postMessage({error:true})}
-}
-let worker=null,ready=false,job=null
-const local=$('localMic')
-function unlockLocal(msg,reset=false){
- const j=job
- job=null
- if(j){
- clearTimeout(j.timer);clearInterval(j.clock)
- j.stream?.getTracks().forEach(t=>t.stop())
- }
- if(reset){worker?.terminate();worker=null;ready=false}
- for(const id of ['mic','testMic','entry','lookup'])$(id).disabled=false
- $('dailySa').inert=$('findSa').inert=false
- show('localMic',ready?'🎤 ఫోన్‌లో రికార్డ్ చేయండి':'ఫోన్‌లో తెలుగు • సెటప్')
- show('liveSa',msg)
-}
-function timeoutLocal(ms){
- clearTimeout(job.timer)
- job.timer=setTimeout(()=>unlockLocal('సమయం మించిపోయింది. మళ్లీ ప్రయత్నించండి.',true),ms)
-}
-function setupLocal(){
- show('liveSa','మోడల్ డౌన్‌లోడ్ అవుతోంది…')
- show('localMic','రద్దు చేయండి')
- timeoutLocal(180000)
- const url=URL.createObjectURL(new Blob(['('+localWorker.toString()+')()'],{type:'text/javascript'}))
- try{worker=new Worker(url,{type:'module'})}finally{URL.revokeObjectURL(url)}
- const w=worker
- w.onerror=()=>{if(worker===w)unlockLocal('మోడల్ ప్రారంభం కాలేదు. కీబోర్డ్ వాడండి.',true)}
- w.onmessage=({data})=>{
- if(worker!==w||!job)return
- if(data.error)return unlockLocal('మోడల్ పని చేయలేదు. ఇంటర్నెట్ చూసి మళ్లీ ప్రయత్నించండి.',true)
- if(data.ready){ready=true;return unlockLocal('సిద్ధం. ఫోన్‌లో రికార్డ్ చేయండి నొక్కండి.')}
- if(data.mb!==undefined)return show('liveSa','మోడల్ ఫైల్ డౌన్‌లోడ్… '+data.mb+' MB')
- const t=data.text
- unlockLocal(t||'మాటలు అర్థం కాలేదు. మళ్లీ ప్రయత్నించండి.')
- if(!t)return
- if(daily){$('said').value=t;parse()}else query(t)
- }
-}
-async function decodeLocal(j){
- if(job!==j)return
- j.stream.getTracks().forEach(t=>t.stop())
- clearInterval(j.clock)
- show('localMic','రద్దు చేయండి')
- show('liveSa','తెలుగులోకి మారుస్తున్నాం…')
- timeoutLocal(180000)
- try{
- const ctx=new OfflineAudioContext(1,1,16000)
- const audio=await ctx.decodeAudioData(await new Blob(j.chunks,{type:j.rec.mimeType}).arrayBuffer())
- if(job!==j)return
- const samples=audio.getChannelData(0)
- let peak=0
- for(const x of samples)peak=Math.max(peak,Math.abs(x))
- if(peak<0.005||audio.duration<0.35)return unlockLocal('మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.')
- worker.postMessage(samples,[samples.buffer])
- }catch{if(job===j)unlockLocal('ఆడియో చదవలేకపోయాం. మళ్లీ ప్రయత్నించండి.')}
-}
-function stopLocal(j){
- if(job!==j)return
- clearInterval(j.clock)
- show('localMic','రద్దు చేయండి')
- timeoutLocal(4000)
- try{j.rec.stop()}catch{unlockLocal('రికార్డింగ్ ఆగింది. మళ్లీ ప్రయత్నించండి.')}
-}
-local.onclick=async()=>{
- if(job){
- if(job.rec?.state==='recording')return stopLocal(job)
- return unlockLocal('రద్దు చేశాం.',true)
- }
- if(session||busy||testing)return
- if(daily&&(val('said')||$('rowsSa').childElementCount))return show('liveSa','ముందు జాబితాను సేవ్ చేయండి లేదా కొత్త జాబితా ఎంచుకోండి.')
- if(!window.MediaRecorder||!window.navigator?.mediaDevices?.getUserMedia||!window.OfflineAudioContext)return show('liveSa','ఈ బ్రౌజర్‌లో రికార్డింగ్ అందుబాటులో లేదు.')
- const j=job={chunks:[]}
- for(const id of ['mic','testMic','entry','lookup'])$(id).disabled=true
- $('dailySa').inert=$('findSa').inert=true
- show('testInfo','')
- try{
- if(!ready)return setupLocal()
- show('localMic','రద్దు చేయండి')
- show('liveSa','మైక్ కోసం వేచి ఉన్నాం…')
- timeoutLocal(20000)
- const stream=await window.navigator.mediaDevices.getUserMedia({audio:true})
- if(job!==j)return stream.getTracks().forEach(t=>t.stop())
- j.stream=stream
- clearTimeout(j.timer)
- const rec=j.rec=new MediaRecorder(stream)
- rec.ondataavailable=e=>{if(e.data.size)j.chunks.push(e.data)}
- rec.onerror=()=>{if(job===j)unlockLocal('రికార్డింగ్ విఫలమైంది.')}
- rec.onstop=()=>decodeLocal(j)
- rec.start()
- show('localMic','■ రికార్డింగ్ ఆపండి')
- const start=Date.now()
- const tick=()=>{
- const s=Math.floor((Date.now()-start)/1000)
- show('liveSa','రికార్డ్ అవుతోంది · '+s+' / 180 సెకన్లు')
- if(s>=180)stopLocal(j)
- }
- tick();j.clock=setInterval(tick,500)
- }catch(e){if(job===j)unlockLocal(e.name==='NotAllowedError'?micHelp:'ఫోన్ రికార్డింగ్ అందుబాటులో లేదు.',true)}
-}
-
-panel.onclose=()=>{stop();if(job)unlockLocal('రద్దు చేశాం.',true)}
+panel.onclose=stop
 calculate()
 })()
