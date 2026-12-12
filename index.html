@@ -155,8 +155,6 @@ input.er,select.er{border-color:var(--err)}
 .bsg{background:var(--gold);color:var(--brown)}.bsg:hover{transform:translateY(-1px)}
 .bsw{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.25)}.bsw:hover{background:rgba(255,255,255,.25)}
 .bsr{background:#c62828;color:#fff}.bsr:hover{background:#b71c1c}
-.bvoice{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;transition:all .2s;flex-shrink:0}
-.bvoice.listening{background:#ff5252;animation:pulse .8s infinite}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}
 
 /* FARMER SEARCH */
@@ -245,7 +243,6 @@ input.er,select.er{border-color:var(--err)}
       <div class="broker-pill" onclick="openBrokerMod()" title="బ్రోకర్ ప్రొఫైల్">
         <span>👤</span><span id="broker-name-hdr">బ్రోకర్ పేరు</span>
       </div>
-      <button class="bvoice" id="voiceBtn" onclick="toggleVoice()" title="వాయిస్ ఇన్‌పుట్ (Telugu)">🎤</button>
       <div class="spill">
         <div class="sdot" id="sdot"></div>
         <span id="stxt">లోడ్ అవుతోంది</span>
@@ -270,7 +267,6 @@ input.er,select.er{border-color:var(--err)}
 <div class="card">
   <div class="ch">
     <h2>✏️ కొత్త నమోదు జోడించు</h2>
-    <span style="font-size:11px;opacity:.8">🎤 వాయిస్ బటన్ నొక్కి Telugu లో చెప్పండి</span>
   </div>
   <div class="cb">
     <div class="fg">
@@ -661,8 +657,6 @@ let selRows   = new Set();
 let broker    = JSON.parse(localStorage.getItem('broker') || '{"name":"బ్రోకర్","phone":"","place":""}');
 let offlineQ  = JSON.parse(localStorage.getItem('offlineQ') || '[]');
 let recReceipt = null;
-let voiceRec   = null;
-let isListening= false;
 
 // ── INIT ──────────────────────────────────────────
 document.getElementById('fdt').value = toISO();
@@ -1263,58 +1257,6 @@ function buildDash() {
     <td>${d.wt.toLocaleString('te-IN')} కి</td>
     <td>₹${d.amt.toLocaleString('te-IN',{maximumFractionDigits:0})}</td>
   </tr>`).join('');
-}
-
-// ── VOICE INPUT ───────────────────────────────────
-function toggleVoice() {
-  if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-    toast('⚠️','మీ బ్రౌజర్‌లో వాయిస్ ఇన్‌పుట్ పని చేయదు. Chrome ఉపయోగించండి.','warn'); return;
-  }
-  if (voiceRec) { voiceRec.requestStop(); return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const rec = voiceRec = new SR();
-  const btn=document.getElementById('voiceBtn');
-  let timer, text='', stopping=false, finalText=false;
-  function done(error=''){
-    if(voiceRec!==rec)return;
-    clearTimeout(timer);
-    voiceRec=null; isListening=false;
-    btn.classList.remove('listening');btn.textContent='🎤';
-    try{rec.abort()}catch{}
-    if(text&&finalText)processVoice(text);
-    else if(text)toast('🎤','సరిచూడండి: '+text,'warn');
-    else toast('⚠️',error||'మాటలు అందలేదు. మైక్, ఇంటర్నెట్ చూడండి.','warn');
-  }
-  rec.requestStop=()=>{
-    if(stopping)return;
-    stopping=true; clearTimeout(timer);
-    timer=setTimeout(()=>done(),1200);
-    try{rec.stop()}catch{done()}
-  };
-  rec.lang='te-IN';rec.interimResults=true;rec.continuous=false;
-  isListening=true;btn.classList.add('listening');btn.textContent='■';
-  toast('🎤','మాట్లాడండి…','warn');
-  rec.onresult=e=>{
-    if(rec!==voiceRec)return;
-    text=Array.from(e.results,r=>r[0].transcript).join(' ').trim()||text;
-    toast('🎤',text,'warn');
-    if(e.results.length&&Array.from(e.results).every(r=>r.isFinal)){finalText=true;done()}
-  };
-  rec.onerror=e=>done('మైక్ సమస్య: '+e.error);
-  rec.onend=()=>done();
-  timer=setTimeout(()=>done(),25000);
-  try{rec.start()}catch{done()}
-
-}
-function processVoice(text) {
-  toast('🎤','వినబడింది: '+text,true);
-  // Try to extract numbers from speech for rate/bags/vadakam
-  const nums = text.match(/\d+(\.\d+)?/g);
-  if (!nums) return;
-  if (nums[0]) document.getElementById('fbags').value  = nums[0];
-  if (nums[1]) document.getElementById('frate').value  = nums[1];
-  if (nums[2]) document.getElementById('fvad').value   = nums[2];
-  updateCalc();
 }
 
 // ── EXCEL ─────────────────────────────────────────
