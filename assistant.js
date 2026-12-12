@@ -18,7 +18,7 @@ panel.innerHTML=`
 #saha article{background:white;border:1px solid #d6e6dd;padding:12px;margin:12px 0;border-radius:14px;overflow-wrap:anywhere}
 #saha p{margin:8px 0;line-height:1.65}
 #saha small{display:block;color:#50685f;line-height:1.65}
-#saha #mic{width:100%;margin:10px 0}
+#saha #liveSa{max-height:90px;overflow:auto;overflow-wrap:anywhere;color:#10553e} #saha #mic{width:100%;margin:10px 0}
 #saha hr{border:0;border-top:1px solid #dde6dd;margin:10px 0}
 #saha :invalid{border-color:#b56432}
 </style>
@@ -242,59 +242,89 @@ $('batchSa').onsubmit=async e=>{
  }
 }
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
-let transcript='',partial='',failure='',started=0
-function finish(){
+let previous='',current='',started=0,deadline,idle,warning
+const heard=()=>[previous,current].filter(Boolean).join(' ').trim()
+function clearTimers(){
+ clearTimeout(deadline);clearTimeout(idle);clearTimeout(warning)
+}
+function watch(){
+ clearTimers()
+ warning=setTimeout(()=>show('liveSa','కొత్త మాటలు ఇంకా కనిపించలేదు. మైక్, ఇంటర్నెట్ చూడండి.'),6500)
+ idle=setTimeout(()=>finish('మాటలు అందలేదు. మైక్, ఇంటర్నెట్ చూసి మళ్లీ ప్రయత్నించండి.',true),25000)
+}
+function finish(message='',abort=false){
+ const old=session
+ if(!old)return
  session=null;listening=false
+ clearTimers()
+ if(abort)try{old.abort()}catch{}
  $('lookup').disabled=$('entry').disabled=$('mic').disabled=false
  $('dailySa').inert=false
  show('mic','🎙 మాట్లాడండి')
- const t=(transcript+' '+partial).trim()
- show('liveSa',failure||t||'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.')
+ const t=heard()
+ show('liveSa',message||(t?(daily?'విన్న మాటలు సరిచూడండి.':t):'మాటలు అందలేదు. మైక్ అనుమతి, ఇంటర్నెట్ చూడండి.'))
  if(t&&daily){
  $('said').value=t
- if(!failure&&panel.open)parse()
- }else if(t&&!failure)query(t)
+ if(panel.open)parse()
+ }else if(t)query(t)
  calculate()
 }
 function listen(){
- const rec=session=new Speech()
- rec.lang='te-IN';rec.continuous=true;rec.interimResults=true
+ let rec
+ try{rec=session=new Speech()}catch{session={};finish('మైక్ ప్రారంభం కాలేదు.');return}
+ rec.lang='te-IN';rec.continuous=daily;rec.interimResults=true
+ rec.onaudiostart=()=>{if(session===rec&&listening)show('liveSa','మైక్ సిద్ధంగా ఉంది. మాట్లాడండి…')}
+ rec.onspeechstart=()=>{if(session===rec&&listening)show('liveSa','మాటలు వినిపిస్తున్నాయి…')}
  rec.onresult=e=>{
  if(rec!==session)return
- partial=''
- for(let i=e.resultIndex;i<e.results.length;i++){
- const r=e.results[i]
- if(r.isFinal)transcript+=' '+r[0].transcript
- else partial+=' '+r[0].transcript
- }
- show('liveSa',transcript+partial)
+ // Each event contains the whole current recognition session, including revisions.
+ const next=Array.from(e.results,r=>r[0].transcript.trim()).filter(Boolean).join(' ')
+ if(!next)return
+ if(listening&&next!==current)watch()
+ current=next
+ if(daily){
+ const box=$('said')
+ box.value=heard();box.scrollTop=box.scrollHeight
+ if(listening)show('liveSa','వింటున్నాను…')
+ }else show('liveSa',heard())
+ if(!listening&&Array.from(e.results).every(r=>r.isFinal))finish('',true)
  }
  rec.onerror=e=>{
- if(e.error==='no-speech'&&daily)return
- if(listening){failure='మైక్ లేదా నెట్‌వర్క్ సమస్య. మాటలు సరిచూడండి. '+e.error;listening=false}
+ if(rec!==session)return
+ if(!listening)return finish()
+ const errors={'not-allowed':'మైక్ అనుమతి ఇవ్వండి.','network':'ఇంటర్నెట్ లేదా వాయిస్ సేవ అందుబాటులో లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు.','no-speech':'మాటలు వినిపించలేదు. మళ్లీ ప్రయత్నించండి.'}
+ finish(errors[e.error]||'వాయిస్ సేవ ఆగింది. '+e.error,true)
  }
  rec.onend=()=>{
  if(rec!==session)return
  if(daily&&listening&&panel.open&&Date.now()-started>400){
- transcript+=partial;partial=''
+ previous=heard();current=''
  show('liveSa','మైక్ మళ్లీ మొదలవుతోంది…')
  listen()
  }else finish()
  }
- try{started=Date.now();rec.start()}catch{failure='మైక్ ప్రారంభం కాలేదు.';finish()}
+ try{started=Date.now();rec.start()}catch{finish('మైక్ ప్రారంభం కాలేదు.',true)}
 }
 function stop(){
+ if(!session||!listening)return
  listening=false
- if(session){$('mic').disabled=true;session.stop()}
+ clearTimers()
+ show('mic','ఆపుతున్నాను…')
+ show('liveSa','చివరి మాటలు అందుతున్నాయి…')
+ $('mic').disabled=true
+ deadline=setTimeout(()=>finish(heard()?'అందిన మాటలు మాత్రమే చూపిస్తున్నాం. చివరి వివరాలు సరిచూడండి.':'మాటలు అందలేదు. మైక్, ఇంటర్నెట్ చూడండి.',true),1200)
+ try{session.stop()}catch{finish('',true)}
 }
 $('mic').onclick=()=>{
  if(session)return stop()
  if(!Speech)return show('liveSa','ఈ బ్రౌజర్‌లో వాయిస్ అందుబాటులో లేదు. కీబోర్డ్ మైక్ వాడండి.')
  if(daily&&(val('said')||$('rowsSa').childElementCount))return show('liveSa','ముందు ప్రస్తుత జాబితాను సేవ్ చేయండి లేదా కొత్త జాబితా ఎంచుకోండి.')
- transcript=partial=failure=''
+ previous=current=''
+ watch()
  listening=true
  $('lookup').disabled=$('entry').disabled=true
  $('dailySa').inert=true
+ panel.scrollTop=0
  show('liveSa','వింటున్నాను…')
  show('mic','■ ఆపండి')
  listen()
