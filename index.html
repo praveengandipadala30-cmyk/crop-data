@@ -1270,17 +1270,41 @@ function toggleVoice() {
   if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
     toast('⚠️','మీ బ్రౌజర్‌లో వాయిస్ ఇన్‌పుట్ పని చేయదు. Chrome ఉపయోగించండి.','warn'); return;
   }
-  if (isListening) { voiceRec && voiceRec.stop(); return; }
+  if (voiceRec) { voiceRec.requestStop(); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  voiceRec = new SR();
-  voiceRec.lang = 'te-IN';
-  voiceRec.interimResults = false;
-  voiceRec.continuous     = false;
-  voiceRec.onstart  = ()=>{ isListening=true; document.getElementById('voiceBtn').classList.add('listening'); toast('🎤','మాట్లాడండి…','warn'); };
-  voiceRec.onresult = e=>{ const t=e.results[0][0].transcript; processVoice(t); };
-  voiceRec.onerror  = ()=>{ isListening=false; document.getElementById('voiceBtn').classList.remove('listening'); };
-  voiceRec.onend    = ()=>{ isListening=false; document.getElementById('voiceBtn').classList.remove('listening'); };
-  voiceRec.start();
+  const rec = voiceRec = new SR();
+  const btn=document.getElementById('voiceBtn');
+  let timer, text='', stopping=false, finalText=false;
+  function done(error=''){
+    if(voiceRec!==rec)return;
+    clearTimeout(timer);
+    voiceRec=null; isListening=false;
+    btn.classList.remove('listening');btn.textContent='🎤';
+    try{rec.abort()}catch{}
+    if(text&&finalText)processVoice(text);
+    else if(text)toast('🎤','సరిచూడండి: '+text,'warn');
+    else toast('⚠️',error||'మాటలు అందలేదు. మైక్, ఇంటర్నెట్ చూడండి.','warn');
+  }
+  rec.requestStop=()=>{
+    if(stopping)return;
+    stopping=true; clearTimeout(timer);
+    timer=setTimeout(()=>done(),1200);
+    try{rec.stop()}catch{done()}
+  };
+  rec.lang='te-IN';rec.interimResults=true;rec.continuous=false;
+  isListening=true;btn.classList.add('listening');btn.textContent='■';
+  toast('🎤','మాట్లాడండి…','warn');
+  rec.onresult=e=>{
+    if(rec!==voiceRec)return;
+    text=Array.from(e.results,r=>r[0].transcript).join(' ').trim()||text;
+    toast('🎤',text,'warn');
+    if(e.results.length&&Array.from(e.results).every(r=>r.isFinal)){finalText=true;done()}
+  };
+  rec.onerror=e=>done('మైక్ సమస్య: '+e.error);
+  rec.onend=()=>done();
+  timer=setTimeout(()=>done(),25000);
+  try{rec.start()}catch{done()}
+
 }
 function processVoice(text) {
   toast('🎤','వినబడింది: '+text,true);
@@ -1358,6 +1382,6 @@ function toast(ico,msg,t) {
   setTimeout(()=>el.className='toast'+(t==='warn'?' warn':t==='fail'?' fail':''),3500);
 }
 </script>
-<script src="assistant.js"></script>
+<script src="assistant.js?v=stop2"></script>
 </body>
 </html>
