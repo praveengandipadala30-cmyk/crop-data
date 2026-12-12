@@ -14,7 +14,7 @@ class Element {
 const body=new Element(),writes=[]
 let rec
 class SpeechRecognition{start(){rec=this}stop(){this.onend()}}
-const context={
+const context={setTimeout,clearTimeout,
  document:{body,createElement:()=>new Element(),getElementById:id=>({options:[{value:id==='fcs'?'వరి':'వేపాడ'}]})},
  Option:Element,window:{SpeechRecognition},navigator:{onLine:true},confirm:()=>true,
  records:['వేపాడ','వీలుపర్తి','వేపాడ'].map(village=>({farmerName:'రామారావు',village,total:100,remainAmt:70,paidAmt:30})),
@@ -54,6 +54,27 @@ async function test(){
  el('said').value='వేపాడ వరి రేటు 20 రైతు రామారావు బస్తాలు'
  click('parseSa')
  assert.equal(el('saveSa').disabled,true)
+ click('clearSa')
+ click('mic')
+ const stuck=rec
+ stuck.stop=()=>{}
+ stuck.onresult({results:[{0:{transcript:'రైతు రాజు 5 బస్తాలు'},isFinal:false}]})
+ assert.equal(el('said').value,'రైతు రాజు 5 బస్తాలు')
+ click('mic')
+ await new Promise(resolve=>setTimeout(resolve,1250))
+ assert.equal(el('mic').disabled,false)
+ assert.equal(el('dailySa').inert,false)
+ assert.equal(el('rowsSa').children.length,1)
+ click('clearSa')
+ click('mic')
+ stuck.onend()
+ assert.equal(el('dailySa').inert,true)
+ rec.onerror({error:'network'})
+ assert.equal(el('mic').disabled,false)
+ click('mic')
+ rec.stop=()=>{throw Error()}
+ click('mic')
+ assert.equal(el('mic').disabled,false)
  console.log('All assistant checks passed')
 }
 test()
